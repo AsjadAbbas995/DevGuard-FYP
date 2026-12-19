@@ -1,0 +1,6 @@
+# Test-only dependencies (kept out of requirements.txt on purpose).
+# Install with:  pip install -r requirements.txt -r requirements-dev.txt
+# gunicorn / waitress are only used by tests that start a real WSGI server.
+pytest>=8.0
+gunicorn>=23.0; sys_platform != "win32"
+waitress>=3.0

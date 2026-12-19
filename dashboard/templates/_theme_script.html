@@ -1,0 +1,39 @@
+{# Theme bootstrap: must run before the stylesheet to avoid a flash. #}
+<script>
+(function () {
+    var key = 'dg-theme';
+    var stored = null;
+    try { stored = localStorage.getItem(key); } catch (error) { stored = null; }
+    var preferred = 'dark';
+    try {
+        if (window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: light)').matches) {
+            preferred = 'light';
+        }
+    } catch (error) { preferred = 'dark'; }
+    var theme = stored === 'light' || stored === 'dark'
+        ? stored
+        : preferred;
+    document.documentElement.setAttribute('data-theme', theme);
+
+    // Chart colours read from CSS custom properties, never hardcoded.
+    window.dgThemeColors = function () {
+        var styles = getComputedStyle(document.documentElement);
+        function token(name, fallback) {
+            var value = styles.getPropertyValue(name).trim();
+            return value || fallback;
+        }
+        return {
+            text: token('--text-2', '#c3cdd4'),
+            muted: token('--muted', '#98a6b0'),
+            grid: token('--border-subtle', '#161f26'),
+            accent: token('--accent', '#2dd4bf'),
+            accentFill: token('--accent-fill', 'rgba(45, 212, 191, 0.08)'),
+            critical: token('--critical', '#f87171'),
+            high: token('--high', '#fb923c'),
+            medium: token('--medium', '#facc15'),
+            low: token('--low', '#4ade80')
+        };
+    };
+})();
+</script>

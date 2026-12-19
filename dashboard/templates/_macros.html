@@ -1,0 +1,91 @@
+{# Shared, escaped building blocks for the Scans and Findings listings.
+   No value derived from data or a query string is ever marked safe. #}
+
+{% macro severity_badge(score) %}
+{% if score is none %}
+<span class="severity-badge sev-none">—</span>
+{% elif score >= 9.0 %}
+<span class="severity-badge sev-critical"><i class="fas fa-circle-xmark" aria-hidden="true"></i> {{ "%.1f"|format(score) }}</span>
+{% elif score >= 7.0 %}
+<span class="severity-badge sev-high"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i> {{ "%.1f"|format(score) }}</span>
+{% elif score >= 4.0 %}
+<span class="severity-badge sev-medium"><i class="fas fa-circle-exclamation" aria-hidden="true"></i> {{ "%.1f"|format(score) }}</span>
+{% else %}
+<span class="severity-badge sev-low"><i class="fas fa-circle-info" aria-hidden="true"></i> {{ "%.1f"|format(score) }}</span>
+{% endif %}
+{% endmacro %}
+
+{% macro status_badge(status) %}
+{% set value = status or 'unknown' %}
+<span class="status-badge status-{{ value }}">
+    {% if value == 'completed' %}<i class="fas fa-circle-check" aria-hidden="true"></i>
+    {% elif value == 'running' %}<i class="fas fa-spinner" aria-hidden="true"></i>
+    {% elif value == 'failed' %}<i class="fas fa-circle-xmark" aria-hidden="true"></i>
+    {% else %}<i class="fas fa-clock" aria-hidden="true"></i>{% endif %}
+    {{ value|capitalize }}
+</span>
+{% endmacro %}
+
+{% macro confidence_badge(label) %}
+{% if label == 'Confirmed' %}
+<span class="confidence-badge conf-confirmed"><i class="fas fa-circle-check" aria-hidden="true"></i> Confirmed</span>
+{% elif label == 'Review Needed' %}
+<span class="confidence-badge conf-review"><i class="fas fa-circle-question" aria-hidden="true"></i> Review Needed</span>
+{% else %}
+<span class="confidence-badge conf-low"><i class="fas fa-circle-minus" aria-hidden="true"></i> Low Confidence</span>
+{% endif %}
+{% endmacro %}
+
+{% macro tool_badge(tool) %}
+<span class="tool-badge tool-{{ tool }}">{{ (tool or '—')|upper }}</span>
+{% endmacro %}
+
+{% macro filter_chips(chips, args, endpoint, route_kwargs=none) %}
+{% if chips %}
+<div class="filter-chips" aria-label="Active filters">
+    {% for chip in chips %}
+    {% set remaining = {} %}
+    {% for key, value in args.items() %}
+        {% if key != chip.key %}{% set _ = remaining.update({key: value}) %}{% endif %}
+    {% endfor %}
+    {% for key, value in (route_kwargs or {}).items() %}
+        {% set _ = remaining.update({key: value}) %}
+    {% endfor %}
+    <a class="filter-chip" href="{{ url_for(endpoint, **remaining) }}">
+        {{ chip.label }}: {{ chip.value }}
+        <span aria-hidden="true">×</span>
+        <span class="sr-only">Remove filter</span>
+    </a>
+    {% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro pagination(page, pages, endpoint, args, route_kwargs=none, window=none) %}
+{% if pages > 1 %}
+{% set link_args = {} %}
+{% for key, value in args.items() %}
+    {% set _ = link_args.update({key: value}) %}
+{% endfor %}
+{% for key, value in (route_kwargs or {}).items() %}
+    {% set _ = link_args.update({key: value}) %}
+{% endfor %}
+<nav class="pagination" aria-label="Pagination">
+    {% if page > 1 %}
+    <a class="page-link" href="{{ url_for(endpoint, page=page - 1, **link_args) }}">Prev</a>
+    {% else %}<span class="page-link is-disabled" aria-disabled="true">Prev</span>{% endif %}
+    {% for item in (window if window is not none else [1]) %}
+        {% if item is none %}
+        <span class="page-gap" aria-hidden="true">…</span>
+        {% elif item == page %}
+        <span class="page-link is-current" aria-current="page">{{ item }}</span>
+        {% else %}
+        <a class="page-link" href="{{ url_for(endpoint, page=item, **link_args) }}">{{ item }}</a>
+        {% endif %}
+    {% endfor %}
+    {% if page < pages %}
+    <a class="page-link" href="{{ url_for(endpoint, page=page + 1, **link_args) }}">Next</a>
+    {% else %}<span class="page-link is-disabled" aria-disabled="true">Next</span>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

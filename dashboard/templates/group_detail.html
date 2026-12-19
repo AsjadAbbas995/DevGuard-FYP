@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+{% block title %}{{ group.name }}{% endblock %}
+
+{% macro role_badge(role, owner=false) -%}
+{% if owner -%}
+<span class="role-badge role-badge-owner">Owner</span>
+{%- elif role == 'manage' -%}
+<span class="role-badge role-badge-manager">Manager</span>
+{%- elif role == 'write' -%}
+<span class="role-badge role-badge-write">Write</span>
+{%- elif role == 'read' -%}
+<span class="role-badge role-badge-read">Read</span>
+{%- else -%}
+<span class="role-badge">—</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2>{{ group.name }}</h2>
+        <p>Your role: {{ role_badge(level, is_owner) }}</p>
+    </div>
+    <a class="btn-secondary" href="{{ url_for('groups') }}">Back to groups</a>
+</div>
+
+{% if can_manage %}
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-pen" aria-hidden="true"></i> Manage group</h3>
+    </div>
+    <form method="POST" action="{{ url_for('rename_group', group_id=group.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="repo-add-row repo-add-row--aligned">
+            <div class="repo-add-field form-group">
+                <label for="rename_group">Rename group</label>
+                <input type="text" id="rename_group" name="name"
+                       class="form-control"
+                       minlength="3" maxlength="40"
+                       value="{{ group.name }}" required>
+            </div>
+            <div class="repo-add-actions">
+                <button type="submit" class="btn-primary">Rename</button>
+            </div>
+        </div>
+    </form>
+    <form method="POST" action="{{ url_for('invite_member', group_id=group.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="repo-add-row repo-add-row--aligned">
+            <div class="repo-add-field form-group">
+                <label for="invite_username">Invite by username</label>
+                <input type="text" id="invite_username" name="username"
+                       class="form-control"
+                       maxlength="80" required>
+            </div>
+            <div class="repo-add-field form-group">
+                <label for="invite_role">Role</label>
+                <select id="invite_role" name="role" class="form-control">
+                    <option value="read">read</option>
+                    <option value="write">write</option>
+                    {% if can_assign_manager %}
+                    <option value="manager">manager</option>
+                    {% endif %}
+                </select>
+            </div>
+            <div class="repo-add-actions">
+                <button type="submit" class="btn-primary">Send invitation</button>
+            </div>
+        </div>
+    </form>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-users" aria-hidden="true"></i> Members</h3>
+    </div>
+    {% if members %}
+    <div class="table-wrapper">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>User</th>
+                    <th>Role</th>
+                    {% if can_manage %}<th>Actions</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for member, username in members %}
+                <tr>
+                    <td>{{ username }}</td>
+                    <td>{{ role_badge(member.role, member.is_owner) }}</td>
+                    {% if can_manage %}
+                    <td>
+                        <div class="action-row">
+                        {% if not member.is_owner %}
+                        <form method="POST"
+                              action="{{ url_for('change_member_role',
+                                                 group_id=group.id,
+                                                 user_id=member.user_id) }}"
+                              class="repo-scan-form">
+                            <input type="hidden" name="csrf_token"
+                                   value="{{ csrf_token() }}">
+                            <select name="role" class="form-control"
+                                    aria-label="New role for {{ username }}">
+                                <option value="read"{% if member.role == 'read' %} selected{% endif %}>read</option>
+                                <option value="write"{% if member.role == 'write' %} selected{% endif %}>write</option>
+                                {% if is_owner %}
+                                <option value="manager"{% if member.role == 'manager' %} selected{% endif %}>manager</option>
+                                {% endif %}
+                            </select>
+                            <button type="submit" class="btn-secondary change-role-btn">Change role</button>
+                        </form>
+                        <form method="POST"
+                              action="{{ url_for('remove_member',
+                                                 group_id=group.id,
+                                                 user_id=member.user_id) }}"
+                              class="repo-scan-form">
+                            <input type="hidden" name="csrf_token"
+                                   value="{{ csrf_token() }}">
+                            <button type="submit" class="btn-danger">Remove member</button>
+                        </form>
+                        {% else %}
+                        <span>Owner cannot be changed or removed</span>
+                        {% endif %}
+                        </div>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state"><p>No members.</p></div>
+    {% endif %}
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-envelope" aria-hidden="true"></i> Pending invitations</h3>
+    </div>
+    {% if invitations %}
+    <div class="table-wrapper">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>User</th>
+                    <th>Role</th>
+                    {% if can_manage %}<th>Action</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for invitation, username in invitations %}
+                <tr>
+                    <td>{{ username }}</td>
+                    <td>{{ role_badge(invitation.role) }}</td>
+                    {% if can_manage %}
+                    <td>
+                        <form method="POST"
+                              action="{{ url_for('cancel_invitation',
+                                                 group_id=group.id,
+                                                 invitation_id=invitation.id) }}"
+                              class="repo-scan-form">
+                            <input type="hidden" name="csrf_token"
+                                   value="{{ csrf_token() }}">
+                            <button type="submit" class="btn-secondary">Cancel</button>
+                        </form>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state"><p>No pending invitations.</p></div>
+    {% endif %}
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-code-branch" aria-hidden="true"></i> Group repositories</h3>
+    </div>
+    {% if repos %}
+    <div class="table-wrapper">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Repository</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for repo in repos %}
+                <tr>
+                    <td>{{ repo.name }}</td>
+                    <td>
+                        <a href="{{ url_for('repo_config', repo_id=repo.id) }}"
+                           class="btn-secondary">Configure</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state"><p>No repositories assigned to this group.</p></div>
+    {% endif %}
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-door-open" aria-hidden="true"></i> Leave or delete</h3>
+    </div>
+    {% if not is_owner %}
+    <form method="POST" action="{{ url_for('leave_group', group_id=group.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn-danger">Leave group</button>
+    </form>
+    {% else %}
+    <form method="POST" action="{{ url_for('delete_group', group_id=group.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="confirm_delete">
+            <input type="checkbox" id="confirm_delete" name="confirm"
+                   value="DELETE" required>
+            I understand that this group will be permanently deleted.
+        </label>
+        <button type="submit" class="btn-danger">Delete group</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

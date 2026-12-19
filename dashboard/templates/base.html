@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DevGuard — {% block title %}Dashboard{% endblock %}</title>
+
+    {% include "_theme_script.html" %}
+    {% include "_head.html" %}
+    {% block head_scripts %}{% endblock %}
+</head>
+<body>
+
+<div class="app-shell">
+
+    {% if current_user.is_authenticated %}
+    {% set display_user = current_user.username %}
+    <!-- NARROW ICON SIDEBAR -->
+    <nav class="side-nav" aria-label="Main">
+        <a class="side-brand" href="{{ url_for('dashboard') }}">
+            <i class="fas fa-shield-halved" aria-hidden="true"></i>
+            <span>DevGuard</span>
+        </a>
+
+        <ul class="side-nav-list">
+            <li>
+                <a href="{{ url_for('dashboard') }}"
+                   class="side-nav-item{{ ' active' if request.endpoint == 'dashboard' else '' }}"
+                   {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>
+                    <i class="fas fa-gauge-high" aria-hidden="true"></i>
+                    <span>Dashboard</span>
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('scans') }}"
+                   class="side-nav-item{{ ' active' if request.endpoint == 'scans' else '' }}"
+                   {% if request.endpoint == 'scans' %}aria-current="page"{% endif %}>
+                    <i class="fas fa-magnifying-glass-chart" aria-hidden="true"></i>
+                    <span>Scans</span>
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('findings') }}"
+                   class="side-nav-item{{ ' active' if request.endpoint == 'findings' else '' }}"
+                   {% if request.endpoint == 'findings' %}aria-current="page"{% endif %}>
+                    <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+                    <span>Findings</span>
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('repositories') }}"
+                   class="side-nav-item{{ ' active' if request.endpoint == 'repositories' else '' }}"
+                   {% if request.endpoint == 'repositories' %}aria-current="page"{% endif %}>
+                    <i class="fas fa-code-branch" aria-hidden="true"></i>
+                    <span>Repositories</span>
+                </a>
+            </li>
+            {% set pending_invites = pending_invitation_count() %}
+            <li>
+                <a href="{{ url_for('groups') }}"
+                   class="side-nav-item{{ ' active' if request.endpoint in ('groups', 'group_detail', 'create_group', 'rename_group', 'invite_member', 'cancel_invitation', 'change_member_role', 'remove_member', 'leave_group', 'delete_group') else '' }}"
+                   {% if request.endpoint in ('groups', 'group_detail', 'create_group', 'rename_group', 'invite_member', 'cancel_invitation', 'change_member_role', 'remove_member', 'leave_group', 'delete_group') %}aria-current="page"{% endif %}>
+                    <i class="fas fa-users" aria-hidden="true"></i>
+                    <span>Groups</span>
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('invitations') }}"
+                   class="side-nav-item{{ ' active' if request.endpoint in ('invitations', 'accept_invitation', 'decline_invitation') else '' }}"
+                   {% if request.endpoint in ('invitations', 'accept_invitation', 'decline_invitation') %}aria-current="page"{% endif %}>
+                    <i class="fas fa-envelope" aria-hidden="true"></i>
+                    <span>Invitations</span>
+                    {% if pending_invites %}<span class="nav-badge">{{ pending_invites }}</span>{% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('posture') }}"
+                   class="side-nav-item{{ ' active' if request.endpoint == 'posture' else '' }}"
+                   {% if request.endpoint == 'posture' %}aria-current="page"{% endif %}>
+                    <i class="fas fa-chart-line" aria-hidden="true"></i>
+                    <span>Posture</span>
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('reports') }}"
+                   class="side-nav-item{{ ' active' if request.endpoint == 'reports' else '' }}"
+                   {% if request.endpoint == 'reports' %}aria-current="page"{% endif %}>
+                    <i class="fas fa-file-arrow-down" aria-hidden="true"></i>
+                    <span>Reports</span>
+                </a>
+            </li>
+        </ul>
+
+        <div class="side-nav-footer">
+            <span class="side-user" title="{{ display_user }}">{{ display_user }}</span>
+            <form method="POST" action="{{ url_for('logout') }}"
+                  class="side-logout-form">
+                <input type="hidden" name='csrf_token'
+                       value="{{ csrf_token() }}">
+                <button type="submit" class="side-nav-item side-logout"
+                        aria-label="Logout">
+                    <i class="fas fa-arrow-right-from-bracket"
+                       aria-hidden="true"></i>
+                    <span>Logout</span>
+                </button>
+            </form>
+        </div>
+    </nav>
+    {% endif %}
+
+    <!-- PAGE AREA -->
+    <main class="main-content">
+        <div class="page-topbar">
+            {% block page_top %}{% endblock %}
+            {% include "_theme_controls.html" %}
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                <div class="alert alert-{{ category }}">
+                    <i class="fas fa-circle-info"></i>
+                    <span>{{ message }}</span>
+                </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+</div>
+
+{% include "_theme_controls_script.html" %}
+
+</body>
+</html>

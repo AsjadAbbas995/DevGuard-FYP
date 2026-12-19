@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}Configure {{ repo.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2>Configure: {{ repo.name }}</h2>
+        <p>
+            Control which scanners run and set severity thresholds
+            for this repository
+        </p>
+    </div>
+    <div class="page-header-actions">
+        <a href="{{ url_for('repositories') }}"
+           class="btn-export btn-view">
+            <i class="fas fa-arrow-left"></i>
+            Back to Repositories
+        </a>
+    </div>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        {% for category, message in messages %}
+        <div class="alert alert-{{ category }}">
+            <i class="fas fa-circle-check"></i>
+            <span>{{ message }}</span>
+        </div>
+        {% endfor %}
+    {% endif %}
+{% endwith %}
+
+{% set read_only = not can_write %}
+{% if read_only %}
+<div class="alert alert-info">
+    <i class="fas fa-circle-info"></i>
+    <span>You have read access; ask a writer to change scanner settings.</span>
+</div>
+{% endif %}
+
+<form method="POST"
+      action="{{ url_for('save_repo_config', repo_id=repo.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <!-- SCANNER SELECTION -->
+    <div class="card">
+        <div class="card-header">
+            <h3>
+                <i class="fas fa-radar"></i>
+                Scanner Selection
+            </h3>
+        </div>
+
+        {% macro scanner_card(spec, checked, description) -%}
+        {% set installed = spec.is_installed() %}
+        {% set toggle_disabled = read_only or (not installed and not checked) %}
+        {% set options_disabled = read_only or not installed %}
+        <div class="scanner-card{% if not installed %} is-not-installed{% endif %}">
+            {# CSS-only state: this checkbox precedes both the header and the
+               options panel, so :checked ~ selectors can drive every visual
+               state without JavaScript. #}
+            <input type="checkbox"
+                   class="scanner-toggle-input"
+                   id="run_{{ spec.id }}"
+                   name="run_{{ spec.id }}"
+                   {% if checked %}checked{% endif %}
+                   {% if toggle_disabled %}disabled{% endif %}>
+            {% if read_only and installed and checked %}
+            <input type="hidden" name="run_{{ spec.id }}" value="on">
+            {% endif %}
+            <div class="scanner-card-header">
+                <div class="scanner-info">
+                    <span class="tool-badge tool-{{ spec.id }}">
+                        {{ spec.display_name|upper }}
+                    </span>
+                    <div>
+                        <div class="scanner-name">{{ spec.display_name }}</div>
+                        <div class="scanner-desc">{{ description }}</div>
+                        {% if not installed %}
+                        <div class="scanner-hint">{{ spec.id }} not found on PATH; see README, Installing scanners</div>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="scanner-control">
+                    <label class="toggle" for="run_{{ spec.id }}">
+                        <span class="toggle-slider"></span>
+                    </label>
+                    <span class="toggle-label">
+                        <span class="toggle-label-on">Enabled</span>
+                        <span class="toggle-label-off">Disabled</span>
+                    </span>
+                </div>
+            </div>
+
+            {% if spec.options %}
+            <div class="scanner-options" id="options_{{ spec.id }}">
+                <div class="scanner-options-title">Options</div>
+                {% for opt in spec.options %}
+                {% set opt_id = 'opt__' ~ spec.id ~ '__' ~ opt.id %}
+                {% set opt_checked = opt.id in (saved_options.get(spec.id, [])) %}
+                <label class="option-row" for="{{ opt_id }}">
+                    <input type="checkbox"
+                           id="{{ opt_id }}"
+                           name="{{ opt_id }}"
+                           {% if opt_checked %}checked{% endif %}
+                           {% if options_disabled %}disabled{% endif %}>
+                    {% if options_disabled and opt_checked %}
+                    <input type="hidden" name="{{ opt_id }}" value="on">
+                    {% endif %}
+                    <span class="option-text">
+                        <span class="option-label">{{ opt.label }}</span>
+                        <span class="option-help">{{ opt.help }}{% if opt.needs_network %} <span class="option-network">Needs network access.</span>{% endif %}</span>
+                    </span>
+                </label>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+        {%- endmacro %}
+
+        {{ scanner_card(scanner_registry.get_scanner('semgrep'), config.run_semgrep, 'Static Application Security Testing (SAST). Scans source code for security vulnerabilities, insecure patterns and OWASP Top 10 issues.') }}
+        {{ scanner_card(scanner_registry.get_scanner('trivy'), config.run_trivy, 'Software Composition Analysis (SCA). Scans dependencies for known CVEs and vulnerable packages in your requirements and lock files.') }}
+        {{ scanner_card(scanner_registry.get_scanner('gitleaks'), config.run_gitleaks, 'Secret Detection. Scans the repository for accidentally committed secrets, API keys, passwords and tokens.') }}
+        {{ scanner_card(scanner_registry.get_scanner('bandit'), config.run_bandit, 'Static Analysis for Python (SAST). Finds common Python security issues such as unsafe subprocess use, weak crypto and hardcoded passwords. Only runs when the repository contains Python files.') }}
+        {{ scanner_card(scanner_registry.get_scanner('osv'), config.run_osv, 'Software Composition Analysis (SCA). Queries OSV advisories for dependencies found in lock files, recursively and with a private empty config so repository settings cannot hide findings. Duplicate reports are folded by package and CVE alias. OSV-Scanner sends package names and versions (not source code) to external OSV / deps.dev services to look up advisories.') }}
+        {{ scanner_card(scanner_registry.get_scanner('grype'), config.run_grype, 'Software Composition Analysis (SCA). Scans repositories for vulnerable dependencies from a local Grype vulnerability database, using a private empty config so repository settings cannot hide findings. The database must be installed once with grype db update before scans can run; DevGuard does not download it during a scan.') }}
+    </div>
+
+    <!-- SEVERITY THRESHOLD -->
+    <div class="card">
+        <div class="card-header">
+            <h3>
+                <i class="fas fa-sliders"></i>
+                Severity Threshold
+            </h3>
+        </div>
+        <p class="form-description">
+            Only findings with a normalized severity score at or
+            above this threshold will be stored. Set to 0 to store
+            everything.
+        </p>
+        <div class="threshold-row">
+            <input type="range"
+                   id="severity_slider"
+                   min="0" max="9" step="0.5"
+                   value="{{ config.severity_threshold }}"
+                   oninput="document.getElementById('severity_display').textContent = this.value; document.getElementById('severity_threshold').value = this.value;"
+                   {% if read_only %}disabled{% endif %}>
+            <span class="threshold-value" id="severity_display">
+                {{ config.severity_threshold }}
+            </span>
+            <span class="threshold-max">/ 9</span>
+        </div>
+        <input type="hidden"
+               id="severity_threshold"
+               name="severity_threshold"
+               value="{{ config.severity_threshold }}">
+
+        <div class="threshold-labels">
+            <span>0 — Store everything</span>
+            <span>4 — Medium and above</span>
+            <span>7 — High and above</span>
+            <span>9 — Critical only</span>
+        </div>
+    </div>
+
+    {% if not read_only %}
+    <div class="form-actions">
+        <button type="submit" class="btn-save">
+            <i class="fas fa-floppy-disk"></i>
+            Save Configuration
+        </button>
+        <a href="{{ url_for('repositories') }}"
+           class="btn-cancel">Cancel</a>
+    </div>
+    {% endif %}
+</form>
+{# The scanner cards and their options panels are CSS-only. The severity
+   slider still uses a small inline oninput handler because CSS cannot render
+   the live numeric value of a range input into the displayed text. #}
+{% endblock %}

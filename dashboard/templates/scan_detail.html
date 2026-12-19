@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+{% from "_macros.html" import severity_badge, status_badge, confidence_badge, tool_badge, pagination, filter_chips %}
+{% block title %}Scan #{{ scan.id }} Detail{% endblock %}
+
+{% block content %}
+<noscript><style>.detail-row[hidden] { display: table-row !important; }</style></noscript>
+
+<div class="card scan-header-card">
+    <div class="card-header">
+        <h2>Scan #{{ scan.id }}</h2>
+        <div class="page-header-actions">
+            <a href="{{ url_for('export_csv', scan_id=scan.id) }}" class="btn-export btn-csv">
+                <i class="fas fa-file-csv" aria-hidden="true"></i> Export CSV
+            </a>
+            <a href="{{ url_for('export_pdf', scan_id=scan.id) }}" class="btn-export btn-pdf">
+                <i class="fas fa-file-pdf" aria-hidden="true"></i> Export PDF
+            </a>
+        </div>
+    </div>
+    <div class="scan-meta-grid">
+        <div><span>Repository</span>
+            {% if scan.repo %}<a href="{{ url_for('repo_config', repo_id=scan.repo.id) }}">{{ scan.repo.name }}</a>
+            {% else %}Unknown{% endif %}
+        </div>
+        {% if admin_view %}
+        <div><span>Owner</span>{{ owner }}</div>
+        {% endif %}
+        <div><span>Commit</span>
+            <code class="commit-hash" title="{{ scan.commit_hash or '' }}">{{ scan.commit_hash[:7] if scan.commit_hash else '—' }}</code>
+        </div>
+        <div><span>Status</span>{{ status_badge(scan.status) }}</div>
+        <div><span>Scanned by</span>{{ actor }}</div>
+        <div><span>Started</span>{{ scan.started_at.strftime('%Y-%m-%d %H:%M') if scan.started_at else '—' }} UTC</div>
+        <div><span>Completed</span>{{ scan.completed_at.strftime('%Y-%m-%d %H:%M') if scan.completed_at else '—' }} UTC</div>
+        <div><span>Duration</span>{{ '%.1fs'|format(duration) if duration is not none else '—' }}</div>
+        <div><span>Posture score</span>
+            {% if current_score is not none %}{{ current_score }} / 10{% else %}N/A{% endif %}
+        </div>
+    </div>
+    <p class="full-hash">{{ scan.commit_hash or '—' }}</p>
+    <p class="score-explanation">{{ score_note }}</p>
+</div>
+
+<div class="stats-grid">
+    <div class="stat-card critical">
+        <div class="stat-icon"><i class="fas fa-circle-xmark" aria-hidden="true"></i></div>
+        <div class="stat-info"><span class="stat-number">{{ critical }}</span><span class="stat-label">Critical</span></div>
+    </div>
+    <div class="stat-card high">
+        <div class="stat-icon"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i></div>
+        <div class="stat-info"><span class="stat-number">{{ high }}</span><span class="stat-label">High</span></div>
+    </div>
+    <div class="stat-card medium">
+        <div class="stat-icon"><i class="fas fa-circle-exclamation" aria-hidden="true"></i></div>
+        <div class="stat-info"><span class="stat-number">{{ medium }}</span><span class="stat-label">Medium</span></div>
+    </div>
+    <div class="stat-card low">
+        <div class="stat-icon"><i class="fas fa-circle-check" aria-hidden="true"></i></div>
+        <div class="stat-info"><span class="stat-number">{{ low }}</span><span class="stat-label">Low</span></div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h3><i class="fas fa-microscope" aria-hidden="true"></i> Scanner Results</h3></div>
+    {% if scan.status in ('partial', 'failed') %}
+    <div class="empty-state" role="alert" id="scan-incomplete-warning">
+        <i class="fas fa-triangle-exclamation empty-icon" aria-hidden="true"></i>
+        <p>
+            {% if scan.status == 'partial' %}
+            Incomplete scan: at least one scanner did not complete. Findings
+            below come only from scanners that succeeded. No posture score
+            is shown, and absence of findings does not mean the code is clean.
+            {% elif scanner_runs %}
+            Scan failed: no scanner completed. This is NOT a clean result.
+            {% else %}
+            Scan failed before any scanner produced results (for example the
+            repository could not be cloned or the pushed commit could not be
+            checked out). This is NOT a clean result.
+            {% endif %}
+        </p>
+    </div>
+    {% endif %}
+    {% if scanner_runs_error %}
+    <div class="empty-state" role="alert" id="scanner-runs-unavailable">
+        <p>{{ scanner_runs_error|scanner_error }}</p>
+    </div>
+    {% elif scanner_runs %}
+    <div class="table-wrapper wide-table">
+        <table class="data-table">
+            <thead>
+                <tr><th>Scanner</th><th>Status</th><th>Retained findings</th><th>Raw (before filters)</th><th>Exit code</th><th>Duration</th><th>Details</th></tr>
+            </thead>
+            <tbody>
+                {% for r in scanner_runs %}
+                <tr>
+                    <td>
+                        <span class="tool-badge tool-{{ r.scanner }}">{{ r.scanner | upper }}</span>
+                        {% set labels = scanner_options_labels.get(r.id, []) %}
+                        {% if labels %}
+                        <div class="scanner-options-used">Options: {{ labels|join(', ') }}</div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="status-badge status-{{ 'completed' if r.status in ('success', 'not_applicable') else ('pending' if r.status == 'skipped' else 'failed') }}">
+                            {% if r.status == 'timeout' %}Timed out
+                            {% elif r.status == 'not_installed' %}Not installed
+                            {% elif r.status == 'skipped' %}Skipped
+                            {% elif r.status == 'parse_failed' %}Output could not be read
+                            {% elif r.status == 'not_applicable' %}Not applicable
+                            {% elif r.status == 'success' %}Completed
+                            {% else %}Failed{% endif %}
+                        </span>
+                    </td>
+                    {% set legacy = (r.status == 'success' and r.raw_finding_count is none) %}
+                    <td>{% if r.status != 'success' %}—{% elif legacy %}unknown{% else %}{{ r.finding_count }}{% endif %}</td>
+                    <td>{% if r.status != 'success' %}—{% elif legacy %}unknown{% else %}{{ r.raw_finding_count }}{% endif %}</td>
+                    <td>{{ r.exit_code if r.exit_code is not none else '—' }}</td>
+                    <td>{{ ('%.1fs' % r.duration_seconds) if r.duration_seconds is not none else '—' }}</td>
+                    <td class="scanner-error">{{ (r.error_message or '')|scanner_error }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p>No per-scanner results were recorded for this scan (it may predate
+           scanner tracking, or it failed before any scanner ran).</p>
+    </div>
+    {% endif %}
+</div>
+
+<form class="filter-bar" method="GET" action="{{ url_for('scan_detail', scan_id=scan.id) }}">
+    <label>
+        <span>Severity</span>
+        <select name="severity">
+            <option value="all"{% if args.severity == 'all' %} selected{% endif %}>All</option>
+            <option value="critical"{% if args.severity == 'critical' %} selected{% endif %}>Critical (&gt;=9)</option>
+            <option value="high"{% if args.severity == 'high' %} selected{% endif %}>High (7-&lt;9)</option>
+            <option value="medium"{% if args.severity == 'medium' %} selected{% endif %}>Medium (4-&lt;7)</option>
+            <option value="low"{% if args.severity == 'low' %} selected{% endif %}>Low (&lt;4)</option>
+        </select>
+    </label>
+    <label>
+        <span>Tool</span>
+        <select name="tool">
+            <option value="all"{% if args.tool == 'all' %} selected{% endif %}>All</option>
+            {% for value in ['semgrep', 'trivy', 'gitleaks', 'bandit', 'osv', 'grype'] %}
+            <option value="{{ value }}"{% if args.tool == value %} selected{% endif %}>{{ value|capitalize }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>
+        <span>Confidence</span>
+        <select name="confidence">
+            <option value="all"{% if args.confidence == 'all' %} selected{% endif %}>All</option>
+            {% for value in ['Confirmed', 'Review Needed', 'Low Confidence'] %}
+            <option value="{{ value }}"{% if args.confidence == value %} selected{% endif %}>{{ value }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label class="filter-search">
+        <span>Search</span>
+        <input type="text" name="q" maxlength="100" value="{{ args.q }}"
+               placeholder="Message, rule or file">
+    </label>
+    <label>
+        <span>Sort</span>
+        <select name="sort">
+            <option value="severity"{% if args.sort == 'severity' %} selected{% endif %}>Severity</option>
+            <option value="newest"{% if args.sort == 'newest' %} selected{% endif %}>Newest</option>
+            <option value="confidence"{% if args.sort == 'confidence' %} selected{% endif %}>Confidence</option>
+            <option value="file"{% if args.sort == 'file' %} selected{% endif %}>File</option>
+        </select>
+    </label>
+    <label class="checkbox-label">
+        <span>Show duplicates</span>
+        <input type="checkbox" name="show_duplicates" value="1"{% if args.show_duplicates %} checked{% endif %}>
+    </label>
+    <button type="submit" class="btn-secondary">Apply</button>
+    <a class="filter-clear" href="{{ url_for('scan_detail', scan_id=scan.id) }}">Clear filters</a>
+</form>
+
+{% set chips = [] %}
+{% if args.show_duplicates %}{% set _ = chips.append({'key': 'show_duplicates', 'label': 'Duplicates', 'value': 'shown'}) %}{% endif %}
+{% if args.severity != 'all' %}{% set _ = chips.append({'key': 'severity', 'label': 'Severity', 'value': args.severity}) %}{% endif %}
+{% if args.tool != 'all' %}{% set _ = chips.append({'key': 'tool', 'label': 'Tool', 'value': args.tool}) %}{% endif %}
+{% if args.confidence != 'all' %}{% set _ = chips.append({'key': 'confidence', 'label': 'Confidence', 'value': args.confidence}) %}{% endif %}
+{% if args.q %}{% set _ = chips.append({'key': 'q', 'label': 'Search', 'value': args.q}) %}{% endif %}
+{% if args.sort != 'severity' %}{% set _ = chips.append({'key': 'sort', 'label': 'Sort', 'value': args.sort}) %}{% endif %}
+{{ filter_chips(chips, link_args, 'scan_detail') }}
+
+<div class="card" data-findings>
+    <div class="card-header">
+        <h3><i class="fas fa-list-check" aria-hidden="true"></i> Findings</h3>
+        <div class="list-controls">
+            {% if total %}<span class="result-count">Showing {{ start }}–{{ end }} of {{ total }}</span>
+            {% else %}<span class="result-count">No results</span>{% endif %}
+            <button type="button" class="expand-all" aria-pressed="false">Expand all</button>
+        </div>
+    </div>
+
+    {% if scan.status != 'completed' %}
+    <div class="empty-state" role="note">
+        <p>Findings below are from an incomplete scan. This is not a complete
+           assessment; absence of findings does not mean the code is clean.</p>
+    </div>
+    {% endif %}
+
+    {% if findings %}
+    <div class="table-wrapper wide-table">
+        <table class="data-table findings-table">
+            <thead>
+                <tr>
+                    <th scope="col"><span class="sr-only">Details</span></th>
+                    <th scope="col">Severity</th>
+                    <th scope="col">Finding</th>
+                    <th scope="col">Location</th>
+                    <th scope="col">Tool</th>
+                    <th scope="col">Confidence</th>
+                    <th scope="col">Scan</th>
+                    <th scope="col">Rule</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for f in findings %}
+                <tr class="finding-row scan-{{ f.scan.status }}">
+                    <td class="expand-cell">
+                        <button type="button" class="row-toggle" aria-expanded="false"
+                                aria-controls="finding-detail-{{ f.id }}"
+                                aria-label="Show details for finding {{ f.id }}">
+                            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                        </button>
+                    </td>
+                    <td>{{ severity_badge(f.normalized_severity) }}</td>
+                    <td class="finding-message">
+                        {{ f.message or '—' }}
+                        {% if f.duplicate_of_id is not none %}<span class="duplicate-marker">Duplicate of #{{ f.duplicate_of_id }}</span>{% endif %}
+                        {% if also_found.get(f.id) %}<span class="also-found">{{ also_found[f.id] }}</span>{% endif %}
+                    </td>
+                    <td class="finding-location">{{ f.file_path or '—' }}{% if f.line_number %}:{{ f.line_number }}{% endif %}</td>
+                    <td>{{ tool_badge(f.tool) }}</td>
+                    <td>{{ confidence_badge(f.confidence_label) }}</td>
+                    <td class="finding-scan">
+                        <a href="{{ url_for('scan_detail', scan_id=f.scan_id) }}">#{{ f.scan_id }}</a>
+                        {{ status_badge(f.scan.status) }}
+                        {% if f.scan.status != 'completed' %}<span class="incomplete-note">{{ f.scan.status|capitalize }} scan — incomplete assessment</span>{% endif %}
+                    </td>
+                    <td class="finding-rule"><code>{{ f.rule_id or '—' }}</code></td>
+                </tr>
+                <tr class="detail-row" id="finding-detail-{{ f.id }}" hidden>
+                    <td colspan="8">
+                        <div class="finding-detail-grid">
+                            <div class="detail-wide">
+                                <h4>Full message</h4>
+                                <pre class="detail-message">{{ f.message or '—' }}</pre>
+                            </div>
+                            <div><h4>Rule ID</h4><p class="detail-value">{{ f.rule_id or '—' }}</p></div>
+                            <div><h4>File and line</h4><p class="detail-value">{{ f.file_path or '—' }}{% if f.line_number %}:{{ f.line_number }}{% endif %}</p></div>
+                            <div><h4>Tool</h4><p class="detail-value">{{ f.tool or '—' }}</p></div>
+                            <div><h4>Raw severity</h4><p class="detail-value">{{ f.raw_severity or '—' }}</p></div>
+                            <div><h4>Normalized score</h4><p class="detail-value">{{ severity_badge(f.normalized_severity) }}</p></div>
+                            <div><h4>Confidence</h4><p class="detail-value">{{ confidence_badge(f.confidence_label) }}{% if f.confidence_score is not none %} ({{ f.confidence_score }}){% else %} (—){% endif %}</p></div>
+                            <div><h4>Scan</h4><p class="detail-value">
+                                <a href="{{ url_for('scan_detail', scan_id=f.scan_id) }}">#{{ f.scan_id }}</a>
+                                {{ status_badge(f.scan.status) }}
+                                {{ f.scan.commit_hash[:7] if f.scan.commit_hash else '—' }}
+                                {{ f.scan.started_at.strftime('%Y-%m-%d %H:%M') if f.scan.started_at else '—' }} UTC
+                            </p></div>
+                            <div><h4>Scanned by</h4><p class="detail-value">{{ actor }}</p></div>
+                            {% if admin_view %}
+                            <div><h4>Owner</h4><p class="detail-value">{{ owner }}</p></div>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {{ pagination(page, pages, 'scan_detail', link_args, window=window) }}
+    {% elif has_filters %}
+    <div class="empty-state">
+        <i class="fas fa-shield-check empty-icon" aria-hidden="true"></i>
+        <p>No findings match these filters</p>
+        <a href="{{ url_for('scan_detail', scan_id=scan.id) }}">Clear filters</a>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-shield-check empty-icon" aria-hidden="true"></i>
+        <p>{% if scan.status == 'completed' %}No findings for this scan
+           {% else %}No findings recorded. This scan is {{ scan.status }}:
+           this is not a clean result.{% endif %}</p>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+(function () {
+    var root = document.querySelector('[data-findings]');
+    if (!root) return;
+    var toggles = Array.prototype.slice.call(root.querySelectorAll('.row-toggle'));
+    var all = root.querySelector('.expand-all');
+    function detailFor(button) {
+        return document.getElementById(button.getAttribute('aria-controls'));
+    }
+    function setState(button, open) {
+        button.setAttribute('aria-expanded', open ? 'true' : 'false');
+        var detail = detailFor(button);
+        if (detail) detail.hidden = !open;
+    }
+    toggles.forEach(function (button) {
+        button.addEventListener('click', function () {
+            setState(button, button.getAttribute('aria-expanded') !== 'true');
+            if (all) { all.setAttribute('aria-pressed', 'false'); all.textContent = 'Expand all'; }
+        });
+    });
+    if (all) {
+        all.addEventListener('click', function () {
+            var open = all.getAttribute('aria-pressed') !== 'true';
+            toggles.forEach(function (button) { setState(button, open); });
+            all.setAttribute('aria-pressed', open ? 'true' : 'false');
+            all.textContent = open ? 'Collapse all' : 'Expand all';
+        });
+    }
+})();
+</script>
+{% endblock %}

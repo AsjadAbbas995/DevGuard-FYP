@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+{% block title %}Posture Score{% if selected_repo %} — {{ selected_repo.name }}{% endif %}{% endblock %}
+
+{% block head_scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2>Security Posture Score{% if selected_repo %} — {{ selected_repo.name }}{% endif %}</h2>
+        <p>Track your codebase security health over time</p>
+    </div>
+</div>
+
+{% if repos %}
+<form class="filter-bar" method="get" action="{{ url_for('posture') }}"
+      aria-label="Select repository">
+    <label>
+        <span>Repository</span>
+        <select name="repo" onchange="this.form.submit()">
+            {% for repo in repos %}
+            <option value="{{ repo.id }}"{% if selected_repo and selected_repo.id == repo.id %} selected{% endif %}>
+                {{ repo.name }}{% if repo.owner_id != current_user.id %} ({{ repo.owner.username if repo.owner else 'unknown owner' }}){% endif %}
+            </option>
+            {% endfor %}
+        </select>
+    </label>
+    <noscript><button type="submit">View</button></noscript>
+</form>
+{% endif %}
+
+{% if admin_view %}
+<p class="admin-note admin-view-note" role="note"><i class="fas fa-circle-info" aria-hidden="true"></i> Admin view: showing all users</p>
+{% endif %}
+
+<!-- CURRENT SCORE CARD -->
+<div class="two-col-grid">
+    <div class="card">
+        <div class="card-header">
+            <h3><i class="fas fa-shield-check"></i> Current Score</h3>
+        </div>
+        <div class="posture-display">
+            <div class="posture-ring">
+                {% if current_score is not none %}
+                    <span class="posture-number {{ score_class }}">
+                        {{ current_score }}
+                    </span>
+                    <span class="posture-out-of">/10</span>
+                {% else %}
+                    <span class="posture-number">—</span>
+                    <span class="posture-out-of">/10</span>
+                {% endif %}
+            </div>
+            <div class="posture-meta">
+                <span class="posture-status {{ score_class if current_score is not none else 'neutral' }}">
+                    {{ score_label }}
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h3><i class="fas fa-info-circle"></i> Score Guide</h3>
+        </div>
+        <div style="padding: 20px 24px;">
+            <div class="score-guide-item">
+                <span class="score-guide-range score-excellent">8.0 – 10.0</span>
+                <span class="score-guide-label">Excellent</span>
+            </div>
+            <div class="score-guide-item">
+                <span class="score-guide-range score-good">6.0 – 7.9</span>
+                <span class="score-guide-label">Good</span>
+            </div>
+            <div class="score-guide-item">
+                <span class="score-guide-range score-fair">4.0 – 5.9</span>
+                <span class="score-guide-label">Fair</span>
+            </div>
+            <div class="score-guide-item">
+                <span class="score-guide-range score-poor">2.0 – 3.9</span>
+                <span class="score-guide-label">Poor</span>
+            </div>
+            <div class="score-guide-item">
+                <span class="score-guide-range score-critical">0.0 – 1.9</span>
+                <span class="score-guide-label">Critical</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- TREND CHART -->
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-chart-area"></i> Score Trend{% if selected_repo %} — {{ selected_repo.name }}{% endif %}</h3>
+    </div>
+
+    {% if all_scores %}
+    <div style="padding: 20px 24px;">
+        <canvas id="postureChart" height="100"></canvas>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-chart-line empty-icon"></i>
+        <p>No posture history yet</p>
+        <span>Complete at least one scan to see your score trend</span>
+    </div>
+    {% endif %}
+</div>
+
+<!-- SCORE HISTORY TABLE -->
+{% if all_scores %}
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-clock-rotate-left"></i> Score History</h3>
+    </div>
+    <div class="table-wrapper">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Score</th>
+                    <th>Previous Score</th>
+                    <th>Change</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in all_scores | reverse %}
+                <tr>
+                    <td>
+                        {{ s.created_at.strftime('%Y-%m-%d %H:%M')
+                           if s.created_at else '—' }}
+                    </td>
+                    <td>
+                        <strong style="color:var(--accent)">
+                            {{ s.score }}/10
+                        </strong>
+                    </td>
+                    <td>
+                        {{ s.previous_score ~ '/10'
+                           if s.previous_score is not none else '—' }}
+                    </td>
+                    <td>
+                        {% if s.previous_score is not none %}
+                            {% set change = s.score - s.previous_score %}
+                            {% if change > 0 %}
+                                <span class="trend-up">
+                                    ▲ +{{ "%.1f"|format(change) }}
+                                </span>
+                            {% elif change < 0 %}
+                                <span class="trend-down">
+                                    ▼ {{ "%.1f"|format(change) }}
+                                </span>
+                            {% else %}
+                                <span class="trend-flat">→ 0.0</span>
+                            {% endif %}
+                        {% else %}
+                            <span class="trend-flat">First scan</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if s.score >= 8.0 %}
+                            <span class="confidence-badge conf-confirmed">
+                                Excellent
+                            </span>
+                        {% elif s.score >= 6.0 %}
+                            <span class="confidence-badge conf-confirmed">
+                                Good
+                            </span>
+                        {% elif s.score >= 4.0 %}
+                            <span class="confidence-badge conf-review">
+                                Fair
+                            </span>
+                        {% else %}
+                            <span class="severity-badge sev-critical">
+                                Poor
+                            </span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+(function () {
+    if (!window.Chart || !window.dgThemeColors) { return; }
+    var canvas = document.getElementById('postureChart');
+    if (!canvas) { return; }
+
+    var palette = window.dgThemeColors();
+    var chart = new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: {{ chart_labels | tojson }},
+            datasets: [{
+                label: 'Security Posture Score',
+                data: {{ chart_data | tojson }},
+                borderColor: palette.accent,
+                backgroundColor: palette.accentFill,
+                borderWidth: 2,
+                pointBackgroundColor: palette.accent,
+                pointRadius: 5,
+                pointHoverRadius: 7,
+                fill: true,
+                tension: 0.3
+            }]
+        },
+        options: {
+            responsive: true,
+            scales: {
+                y: {
+                    min: 0,
+                    max: 10,
+                    grid: { color: palette.grid },
+                    ticks: {
+                        color: palette.muted,
+                        font: { family: 'Inter' }
+                    }
+                },
+                x: {
+                    grid: { color: palette.grid },
+                    ticks: {
+                        color: palette.muted,
+                        font: { family: 'Inter' }
+                    }
+                }
+            },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: ctx => `Score: ${ctx.parsed.y}/10`
+                    }
+                }
+            }
+        }
+    });
+
+    document.addEventListener('dg-theme-change', function () {
+        var themed = window.dgThemeColors();
+        chart.data.datasets[0].borderColor = themed.accent;
+        chart.data.datasets[0].backgroundColor = themed.accentFill;
+        chart.data.datasets[0].pointBackgroundColor = themed.accent;
+        chart.options.scales.y.grid.color = themed.grid;
+        chart.options.scales.y.ticks.color = themed.muted;
+        chart.options.scales.x.grid.color = themed.grid;
+        chart.options.scales.x.ticks.color = themed.muted;
+        chart.update();
+    });
+})();
+</script>
+{% endif %}
+
+{% endblock %}

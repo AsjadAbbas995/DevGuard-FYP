@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+{% block title %}Repositories{% endblock %}
+
+{% block content %}
+{# Direct template rendering (including tests) supplies only `repos`. #}
+{% set groups = groups|default([]) %}
+{% set group_names = group_names|default({}) %}
+{% set repo_levels = repo_levels|default({}) %}
+<div class="page-header">
+    <div>
+        <h2>Repositories</h2>
+        <p>Manage connected repositories and scanner configuration</p>
+    </div>
+</div>
+
+{% if admin_view %}
+<p class="admin-note admin-view-note" role="note"><i class="fas fa-circle-info" aria-hidden="true"></i> Admin view: showing all users</p>
+{% endif %}
+
+<div class="card">
+    <div class="card-header">
+        <h3>
+            <i class="fas fa-plus"></i>
+            Add repository
+        </h3>
+    </div>
+
+    <form method="POST" action="{{ url_for('add_repository') }}"
+          class="repo-add-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="repo-add-row">
+            <div class="repo-add-field form-group">
+                <label for="github_url">Public GitHub repository URL</label>
+                <input type="url" id="github_url" name="github_url"
+                       class="form-control"
+                       maxlength="300" required
+                       placeholder="https://github.com/owner/repo">
+            </div>
+            {% set add_groups = add_groups|default([]) %}
+            {% if add_groups %}
+            <div class="repo-add-field form-group">
+                <label for="group_id">Add to group (optional)</label>
+                <select id="group_id" name="group_id" class="form-control">
+                    <option value="">Personal repository</option>
+                    {% for group in add_groups %}
+                    <option value="{{ group.id }}">{{ group.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="repo-add-field form-group repo-add-scan-field">
+                <label for="scan_now">Scan immediately</label>
+                <div class="repo-add-check">
+                    <input type="checkbox" id="scan_now" name="scan_now"
+                           value="on" checked>
+                    <span>Scan the default branch head now</span>
+                </div>
+            </div>
+            <div class="repo-add-actions">
+                <button type="submit" class="btn-primary">
+                    <i class="fas fa-plus"></i>
+                    Add repository
+                </button>
+            </div>
+        </div>
+        <p class="repo-add-hint">Public GitHub repositories only.</p>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3>
+            <i class="fas fa-folder-open"></i>
+            Connected Repositories
+        </h3>
+    </div>
+
+    {% if repos %}
+    <div class="table-wrapper">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Repository</th>
+                    {% if admin_view %}<th scope="col">Owner</th>{% endif %}
+                    <th>Group</th>
+                    <th>GitHub URL</th>
+                    <th>Connected Since</th>
+                    <th>Blocked Pushes</th>
+                    <th>Scanners</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for repo in repos %}
+                <tr>
+                    <td>
+                        <span style="font-weight:600;
+                                     color:var(--text-primary)">
+                            <i class="fas fa-code-branch"
+                               style="color:var(--accent);
+                                      margin-right:8px"></i>
+                            {{ repo.name }}
+                        </span>
+                    </td>
+                    {% if admin_view %}
+                    <td>{{ owners.get(repo.id, '—') }}</td>
+                    {% endif %}
+                    <td>{{ group_names.get(repo.group_id, '—')
+                           if repo.group_id else '—' }}</td>
+                    <td>
+                        {% if repo.github_url | is_safe_github_url %}
+                        <a href="{{ repo.github_url }}"
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           style="color:var(--accent);
+                                  font-size:0.85rem">
+                            {{ repo.github_url }}
+                        </a>
+                        {% else %}
+                        {# Not a validated GitHub HTTPS URL: show as plain
+                           text, never as a clickable link. #}
+                        <span style="color:var(--text-secondary);
+                                     font-size:0.85rem">
+                            {{ repo.github_url }}
+                        </span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {{ repo.created_at.strftime('%Y-%m-%d')
+                           if repo.created_at else '—' }}
+                    </td>
+                    <td>
+                        {% if repo.blocked_pushes > 0 %}
+                            <span class="severity-badge sev-high">
+                                <i class="fas fa-shield-halved"></i>
+                                {{ repo.blocked_pushes }} blocked
+                            </span>
+                        {% else %}
+                            <span class="confidence-badge conf-confirmed">
+                                <i class="fas fa-circle-check"></i>
+                                0 blocked
+                            </span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if repo.config %}
+                            <div style="display:flex;gap:6px;
+                                        flex-wrap:wrap">
+                                {% if repo.config.run_semgrep %}
+                                    <span class="tool-badge tool-semgrep">
+                                        SEMGREP
+                                    </span>
+                                {% endif %}
+                                {% if repo.config.run_trivy %}
+                                    <span class="tool-badge tool-trivy">
+                                        TRIVY
+                                    </span>
+                                {% endif %}
+                                {% if repo.config.run_gitleaks %}
+                                    <span class="tool-badge tool-gitleaks">
+                                        GITLEAKS
+                                    </span>
+                                {% endif %}
+                                {% if repo.config.run_osv %}
+                                    <span class="tool-badge tool-osv">
+                                        OSV
+                                    </span>
+                                {% endif %}
+                                {% if repo.config.run_grype %}
+                                    <span class="tool-badge tool-grype">
+                                        GRYPE
+                                    </span>
+                                {% endif %}
+                            </div>
+                        {% else %}
+                            <span style="color:var(--text-secondary);
+                                         font-size:0.85rem">
+                                All enabled (default)
+                            </span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="repo-actions">
+                            {% set repo_level = repo_levels.get(repo.id) %}
+                            {% if repo_level in ('write', 'manage') %}
+                            <form method="POST"
+                                  action="{{ url_for('scan_repository',
+                                                     repo_id=repo.id) }}"
+                                  class="repo-scan-form">
+                                <input type="hidden" name="csrf_token"
+                                       value="{{ csrf_token() }}">
+                                <button type="submit"
+                                        class="btn-primary">
+                                    <i class="fas fa-rotate"></i>
+                                    Scan now
+                                </button>
+                            </form>
+                            {% endif %}
+                            <a href="{{ url_for('repo_config',
+                                               repo_id=repo.id) }}"
+                               class="btn-secondary">
+                                <i class="fas fa-sliders"></i>
+                                Configure
+                            </a>
+                            {% if repo_level == 'manage' %}
+                            {% set assignment_groups = groups if repo.group_id else add_groups %}
+                            {% if assignment_groups %}
+                            <details class="move-group-details">
+                                <summary>Move to group</summary>
+                                <form method="POST"
+                                      action="{{ url_for('set_repo_group',
+                                                         repo_id=repo.id) }}"
+                                      class="move-group-form">
+                                    <input type="hidden" name="csrf_token"
+                                           value="{{ csrf_token() }}">
+                                    <p class="repo-group-notice">Moving a repository into a group makes the group owner its owner.</p>
+                                    <input type="hidden" name="confirm"
+                                           value="MOVE">
+                                    <select name="group_id" class="form-control"
+                                            aria-label="Group for {{ repo.name }}">
+                                        {% for group in assignment_groups %}
+                                        <option value="{{ group.id }}"{% if group.id == repo.group_id %} selected{% endif %}>{{ group.name }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    <button type="submit" class="btn-secondary">
+                                        {{ 'Move' if repo.group_id else 'Add to group' }}
+                                    </button>
+                                </form>
+                            </details>
+                            {% endif %}
+                            {% if repo.group_id %}
+                            <form method="POST"
+                                  action="{{ url_for('remove_repo_group',
+                                                     repo_id=repo.id) }}"
+                                  class="repo-scan-form">
+                                <input type="hidden" name="csrf_token"
+                                       value="{{ csrf_token() }}">
+                                <button type="submit"
+                                        class="btn-danger">
+                                    Remove from group
+                                </button>
+                            </form>
+                            {% endif %}
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-code-branch empty-icon"></i>
+        <p>No repositories yet. Add one above.</p>
+        <span>
+            Repositories also appear here automatically
+            when they send their first push event
+        </span>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

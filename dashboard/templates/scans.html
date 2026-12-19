@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, pagination, filter_chips %}
+{% block title %}Scans{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2>Scans</h2>
+        <p>Scan history with honest coverage and result counts</p>
+    </div>
+</div>
+
+{% if admin_view %}
+<p class="admin-note admin-view-note" role="note"><i class="fas fa-circle-info" aria-hidden="true"></i> Admin view: showing all users</p>
+{% endif %}
+
+<form class="filter-bar" method="GET" action="{{ url_for('scans') }}">
+    <label>
+        <span>Status</span>
+        <select name="status">
+            <option value="all"{% if args.status == 'all' %} selected{% endif %}>All</option>
+            {% for value in status_options %}
+            <option value="{{ value }}"{% if args.status == value %} selected{% endif %}>{{ value|capitalize }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>
+        <span>Repository</span>
+        <select name="repository">
+            <option value=""{% if not args.repository %} selected{% endif %}>All repositories</option>
+            {% for repo in repos %}
+            <option value="{{ repo.id }}"{% if args.repository == repo.id|string %} selected{% endif %}>{{ repo.name }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>
+        <span>Group</span>
+        <select name="group">
+            <option value=""{% if not args.group %} selected{% endif %}>All groups</option>
+            {% for group in groups %}
+            <option value="{{ group.id }}"{% if args.group == group.id|string %} selected{% endif %}>{{ group.name }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    {% if admin_view %}
+    <label>
+        <span>Owner (admin only)</span>
+        <select name="owner">
+            <option value=""{% if not args.owner %} selected{% endif %}>All users</option>
+            {% for owner_id, owner_name in owner_choices %}
+            <option value="{{ owner_id }}"{% if args.owner == owner_id|string %} selected{% endif %}>{{ owner_name }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    {% endif %}
+    <label class="filter-search">
+        <span>Commit prefix</span>
+        <input type="text" name="q" maxlength="40" value="{{ args.q }}"
+               placeholder="Hex prefix">
+    </label>
+    <label>
+        <span>Sort</span>
+        <select name="sort">
+            <option value="newest"{% if args.sort == 'newest' %} selected{% endif %}>Newest</option>
+            <option value="oldest"{% if args.sort == 'oldest' %} selected{% endif %}>Oldest</option>
+            <option value="most_findings"{% if args.sort == 'most_findings' %} selected{% endif %}>Most findings</option>
+        </select>
+    </label>
+    <button type="submit" class="btn-secondary">Apply</button>
+    <a class="filter-clear" href="{{ url_for('scans') }}">Clear filters</a>
+</form>
+
+{% set chips = [] %}
+{% if args.status != 'all' %}{% set _ = chips.append({'key': 'status', 'label': 'Status', 'value': args.status}) %}{% endif %}
+{% if args.repository %}{% set _ = chips.append({'key': 'repository', 'label': 'Repository', 'value': args.repository}) %}{% endif %}
+{% if args.group %}{% set _ = chips.append({'key': 'group', 'label': 'Group', 'value': args.group}) %}{% endif %}
+{% if args.q %}{% set _ = chips.append({'key': 'q', 'label': 'Commit', 'value': args.q}) %}{% endif %}
+{% if args.owner %}{% set _ = chips.append({'key': 'owner', 'label': 'Owner', 'value': args.owner}) %}{% endif %}
+{% if args.sort != 'newest' %}{% set _ = chips.append({'key': 'sort', 'label': 'Sort', 'value': args.sort}) %}{% endif %}
+{{ filter_chips(chips, link_args, 'scans') }}
+
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-list" aria-hidden="true"></i> Scan History</h3>
+        {% if total %}<span class="result-count">Showing {{ start }}–{{ end }} of {{ total }}</span>
+        {% else %}<span class="result-count">No results</span>{% endif %}
+    </div>
+
+    {% if scans %}
+    <div class="table-wrapper wide-table">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Scan #</th>
+                    <th>Repository</th>
+                    {% if admin_view %}<th scope="col">Owner</th>{% endif %}
+                    <th>Commit</th>
+                    <th>Status</th>
+                    <th>Findings</th>
+                    <th>Score</th>
+                    <th>Scanner summary</th>
+                    <th>Started (UTC)</th>
+                    <th>Scanned by</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for scan in scans %}
+                <tr>
+                    <td>
+                        <a href="{{ url_for('scan_detail', scan_id=scan.id) }}">#{{ scan.id }}</a>
+                    </td>
+                    <td>{{ scan.repo.name if scan.repo else 'Unknown' }}</td>
+                    {% if admin_view %}
+                    <td>{{ owners.get(scan.id, '—') }}</td>
+                    {% endif %}
+                    <td><code class="commit-hash">{{ scan.commit_hash[:7] if scan.commit_hash else '—' }}</code></td>
+                    <td>{{ status_badge(scan.status) }}</td>
+                    <td>
+                        {% set count = finding_counts.get(scan.id, 0) %}
+                        {% if scan.status == 'completed' or count %}{{ count }}{% else %}—{% endif %}
+                    </td>
+                    <td>
+                        {% if scan.status == 'completed' and scores.get(scan.id) is not none %}
+                        {{ scores.get(scan.id) }}
+                        {% else %}N/A{% endif %}
+                    </td>
+                    <td>{{ summaries.get(scan.id, 'No per-scanner results') }}</td>
+                    <td>{{ scan.started_at.strftime('%Y-%m-%d %H:%M') if scan.started_at else '—' }}</td>
+                    <td>{{ actors.get(scan.id, '—') }}</td>
+                    <td class="table-actions">
+                        <a href="{{ url_for('scan_detail', scan_id=scan.id) }}">View</a>
+                        <a href="{{ url_for('export_csv', scan_id=scan.id) }}">CSV</a>
+                        <a href="{{ url_for('export_pdf', scan_id=scan.id) }}">PDF</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {{ pagination(page, pages, 'scans', link_args, window=window) }}
+    {% elif has_filters %}
+    <div class="empty-state">
+        <i class="fas fa-magnifying-glass empty-icon" aria-hidden="true"></i>
+        <p>No scans match these filters</p>
+        <a href="{{ url_for('scans') }}">Clear filters</a>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-magnifying-glass empty-icon" aria-hidden="true"></i>
+        <p>No scans yet</p>
+        <span>Scans appear here automatically when code is pushed</span>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

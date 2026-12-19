@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DevGuard — {% block title %}DevGuard{% endblock %}</title>
+
+    {% include "_theme_script.html" %}
+    {% include "_head.html" %}
+</head>
+<body>
+
+{# Slim top-right strip: theme control only, no app shell. #}
+<div class="public-topbar">
+    {% include "_theme_controls.html" %}
+</div>
+
+{# Shared public-page link only; the authenticated shell is untouched. #}
+{% if signup_enabled and request.endpoint != 'signup' %}
+<div class="public-auth-link">
+    <a href="{{ url_for('signup') }}">Sign up</a>
+</div>
+{% endif %}
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        {% for category, message in messages %}
+        <div class="alert alert-{{ category }}">
+            <i class="fas fa-circle-info"></i>
+            <span>{{ message }}</span>
+        </div>
+        {% endfor %}
+    {% endif %}
+{% endwith %}
+
+{% block content %}{% endblock %}
+
+{% include "_theme_controls_script.html" %}
+
+</body>
+</html>

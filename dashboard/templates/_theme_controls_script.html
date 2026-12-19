@@ -1,0 +1,41 @@
+<script>
+(function () {
+    function currentTheme() {
+        return document.documentElement.getAttribute('data-theme') === 'light'
+            ? 'light'
+            : 'dark';
+    }
+
+    function syncButtons(theme) {
+        var buttons = document.querySelectorAll('[data-theme-choice]');
+        for (var i = 0; i < buttons.length; i += 1) {
+            buttons[i].setAttribute(
+                'aria-pressed',
+                buttons[i].getAttribute('data-theme-choice') === theme
+                    ? 'true'
+                    : 'false'
+            );
+        }
+    }
+
+    function setTheme(theme) {
+        if (theme !== 'light' && theme !== 'dark') { return; }
+        document.documentElement.setAttribute('data-theme', theme);
+        try { localStorage.setItem('dg-theme', theme); } catch (error) {}
+        syncButtons(theme);
+        document.dispatchEvent(new CustomEvent('dg-theme-change', {
+            detail: { theme: theme }
+        }));
+    }
+
+    var buttons = document.querySelectorAll('[data-theme-choice]');
+    for (var i = 0; i < buttons.length; i += 1) {
+        buttons[i].addEventListener('click', function (event) {
+            setTheme(event.currentTarget.getAttribute('data-theme-choice'));
+        });
+    }
+
+    syncButtons(currentTheme());
+    window.dgSetTheme = setTheme;
+})();
+</script>

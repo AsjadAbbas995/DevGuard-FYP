@@ -1,0 +1,417 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+
+{% block head_scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+{% endblock %}
+
+{% block page_top %}
+<header class="page-heading">
+    <div>
+        <h1>Dashboard</h1>
+        <p>
+            {% if latest_scan %}
+                Latest scan of {{ latest_scan.repo.name if latest_scan.repo else 'Unknown repository' }}
+            {% else %}
+                No scans yet
+            {% endif %}
+        </p>
+    </div>
+    {% if latest_scan and latest_scan.repo %}
+    <span class="repo-chip">
+        <i class="fas fa-folder" aria-hidden="true"></i>
+        {{ latest_scan.repo.name }}
+    </span>
+    {% endif %}
+</header>
+{% endblock %}
+
+{% block content %}
+{% if admin_view %}
+<p class="admin-note admin-view-note" role="note"><i class="fas fa-circle-info" aria-hidden="true"></i> Admin view: showing all users</p>
+{% endif %}
+{% if attempt_is_stale_view %}
+<div class="card notice-card" id="latest-attempt-banner" role="alert">
+    <div class="empty-state compact">
+        <i class="fas fa-triangle-exclamation empty-icon"></i>
+        <p>
+            Most recent scan attempt:
+            <a href="{{ url_for('scan_detail', scan_id=latest_attempt.id) }}">#{{ latest_attempt.id }}</a>
+            ({{ latest_attempt.repo.name if latest_attempt.repo else 'unknown repo' }},
+            {{ latest_attempt.started_at.strftime('%Y-%m-%d %H:%M') if latest_attempt.started_at else '' }})
+            — status: <strong>{{ latest_attempt.status | capitalize }}</strong>.
+            {% if latest_scan %}
+            The score and findings below belong to the last completed scan
+            (#{{ latest_scan.id }}), not to this attempt.
+            {% else %}
+            No scan has completed, so there is no posture score.
+            {% endif %}
+        </p>
+    </div>
+</div>
+{% endif %}
+
+{% set shown_scan = latest_scan or latest_attempt %}
+
+<!-- KEY METRICS -->
+<section class="kpi-grid" aria-label="Key metrics">
+    <article class="kpi-card">
+        <span class="kpi-dot accent" aria-hidden="true"></span>
+        {% if current_score is not none %}
+            <span class="stat-number posture-number {{ score_class }}">{{ current_score }}</span>
+        {% else %}
+            <span class="stat-number posture-number">N/A</span>
+        {% endif %}
+        <span class="stat-label">Posture score</span>
+        {% if current_score is not none %}<span class="kpi-unit">/ 10</span>{% endif %}
+        <span class="kpi-note">
+            {% if score_repo %}
+                <a href="{{ url_for('posture', repo=score_repo.id) }}">{{ score_repo.name }}</a>
+                {% if current_score is not none %} · {% endif %}
+            {% endif %}
+            {% if current_score is not none %}
+                {{ score_label }}
+                {% if score_change is not none %}
+                    {% if score_change > 0 %}
+                        · <span class="trend-up">▲ +{{ score_change }} from last scan</span>
+                    {% elif score_change < 0 %}
+                        · <span class="trend-down">▼ {{ score_change }} from last scan</span>
+                    {% else %}
+                        · <span class="trend-flat">no change from last scan</span>
+                    {% endif %}
+                {% endif %}
+            {% else %}
+                No completed scan yet — there is no current posture score
+            {% endif %}
+        </span>
+    </article>
+
+    <article class="kpi-card">
+        <span class="kpi-dot critical" aria-hidden="true"></span>
+        <span class="stat-number">{{ critical_count }}</span>
+        <span class="stat-label">Critical</span>
+        <span class="kpi-note">Findings in latest scan</span>
+    </article>
+
+    <article class="kpi-card">
+        <span class="kpi-dot high" aria-hidden="true"></span>
+        <span class="stat-number">{{ high_count }}</span>
+        <span class="stat-label">High</span>
+        <span class="kpi-note">Findings in latest scan</span>
+    </article>
+
+    <article class="kpi-card">
+        <span class="kpi-dot medium" aria-hidden="true"></span>
+        <span class="stat-number">{{ medium_count }}</span>
+        <span class="stat-label">Medium</span>
+        <span class="kpi-note">Findings in latest scan</span>
+    </article>
+</section>
+
+<!-- SCAN DETAIL + SEVERITY MIX -->
+<div class="card-row">
+    <section class="card scan-detail-card">
+        <div class="card-header">
+            <h2>Latest scan</h2>
+            {% if shown_scan %}
+            <span class="status-badge status-{{ shown_scan.status }}">
+                {{ shown_scan.status | capitalize }}
+            </span>
+            {% endif %}
+        </div>
+
+        {% if shown_scan %}
+        <div class="card-body">
+            <dl class="scan-fields">
+                <div><dt>Scan #</dt><dd>{{ shown_scan.id }}</dd></div>
+                <div>
+                    <dt>Commit</dt>
+                    <dd>
+                        <code class="commit-hash">
+                            {{ shown_scan.commit_hash[:7] if shown_scan.commit_hash else '—' }}
+                        </code>
+                    </dd>
+                </div>
+                <div>
+                    <dt>Started</dt>
+                    <dd>
+                        {{ shown_scan.started_at.strftime('%Y-%m-%d %H:%M') if shown_scan.started_at else '—' }} UTC
+                    </dd>
+                </div>
+            </dl>
+
+            <h3 class="subhead">Scanners</h3>
+            {% if shown_scan.scanner_runs %}
+            <ul class="scanner-list">
+                {% for run in shown_scan.scanner_runs %}
+                <li class="scanner-row">
+                    <span class="scanner-status {{ 'ok' if run.status == 'success' else ('muted-line' if run.status == 'not_applicable' else 'bad') }}"
+                          aria-hidden="true">
+                        <i class="fas {{ 'fa-circle-check' if run.status == 'success' else ('fa-minus' if run.status == 'not_applicable' else 'fa-circle-xmark') }}"></i>
+                    </span>
+                    <span class="scanner-name">{{ run.scanner | upper }}</span>
+                    <span class="scanner-count{% if run.status != 'success' %} muted-line{% endif %}">
+                        {% if run.status == 'success' %}
+                            {% if run.scanner == 'gitleaks' and run.finding_count == 0 %}
+                                No secrets found
+                            {% else %}
+                                {{ run.finding_count }} finding{{ 's' if run.finding_count != 1 else '' }}
+                            {% endif %}
+                        {% elif run.status == 'timeout' %}
+                            Timed out
+                        {% elif run.status == 'not_installed' %}
+                            Not installed
+                        {% elif run.status == 'skipped' %}
+                            Skipped
+                        {% elif run.status == 'parse_failed' %}
+                            Output could not be read
+                        {% elif run.status == 'not_applicable' %}
+                            Not applicable
+                        {% else %}
+                            Failed
+                        {% endif %}
+                    </span>
+                    <span class="scanner-duration">
+                        {{ "%.1f"|format(run.duration_seconds) if run.duration_seconds is not none else '—' }}s
+                    </span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="muted-line">No per-scanner results were recorded.</p>
+            {% endif %}
+        </div>
+        <div class="card-footer">
+            A score is shown only when every scanner completed. If one fails or times out,
+            the scan is marked partial and the score is withheld. A scanner that is not
+            applicable does not withhold the score.
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <i class="fas fa-magnifying-glass empty-icon"></i>
+            <p>No scans yet</p>
+            <span>Push code to a connected repository to trigger your first scan.</span>
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="card severity-card">
+        <div class="card-header"><h2>Findings by severity</h2></div>
+        {% set total_findings = critical_count + high_count + medium_count + low_count %}
+        <div class="card-body">
+            <div class="donut-layout">
+                <div class="donut-wrap">
+                    <canvas id="severityChart" height="150"
+                            aria-label="Findings by severity: {{ critical_count }} critical, {{ high_count }} high, {{ medium_count }} medium, {{ low_count }} low"></canvas>
+                    <div class="donut-center" aria-hidden="true">
+                        <span class="donut-total">{{ total_findings }}</span>
+                        <span class="donut-label">findings</span>
+                    </div>
+                </div>
+                <ul class="severity-legend">
+                    <li><span class="legend-sq critical"></span><span>Critical</span><strong>{{ critical_count }}</strong></li>
+                    <li><span class="legend-sq high"></span><span>High</span><strong>{{ high_count }}</strong></li>
+                    <li><span class="legend-sq medium"></span><span>Medium</span><strong>{{ medium_count }}</strong></li>
+                    <li><span class="legend-sq low"></span><span>Low</span><strong>{{ low_count }}</strong></li>
+                </ul>
+            </div>
+        </div>
+    </section>
+</div>
+
+<!-- ATTENTION + CONFIDENCE -->
+<div class="card-row">
+    <section class="card attention-card">
+        <div class="card-header">
+            <h2>Needs attention</h2>
+            <a href="{{ url_for('findings') }}" class="card-link">View all findings →</a>
+        </div>
+
+        {% if attention_findings %}
+        <div class="table-wrapper">
+            <table class="data-table attention-table">
+                <thead>
+                    <tr>
+                        <th>Severity</th><th>Finding</th><th>Location</th><th>Tool</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for f in attention_findings %}
+                    <tr>
+                        <td>
+                            {% set score = f.normalized_severity if f.normalized_severity is not none else 0.0 %}
+                            {% if score >= 9.0 %}
+                                {% set sev_class = 'sev-critical' %}{% set sev_name = 'Critical' %}
+                            {% elif score >= 7.0 %}
+                                {% set sev_class = 'sev-high' %}{% set sev_name = 'High' %}
+                            {% elif score >= 4.0 %}
+                                {% set sev_class = 'sev-medium' %}{% set sev_name = 'Medium' %}
+                            {% else %}
+                                {% set sev_class = 'sev-low' %}{% set sev_name = 'Low' %}
+                            {% endif %}
+                            <span class="severity-badge {{ sev_class }}">
+                                {{ sev_name }} {{ "%.1f"|format(score) if f.normalized_severity is not none else '—' }}
+                            </span>
+                        </td>
+                        <td>{{ f.message }}</td>
+                        <td>
+                            {% if f.tool == 'trivy' %}
+                                {{ f.file_path if f.file_path else 'package unknown' }}
+                            {% else %}
+                                {{ f.file_path if f.file_path else 'unknown file' }}{% if f.line_number %}:{{ f.line_number }}{% endif %}
+                            {% endif %}
+                        </td>
+                        <td><span class="tool-badge tool-{{ f.tool }}">{{ f.tool | upper }}</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state compact">
+            <i class="fas fa-shield-check empty-icon"></i>
+            <p>No findings in the latest scan</p>
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="card confidence-card">
+        <div class="card-header"><h2>Confidence</h2></div>
+        {% set conf_total = confirmed_count + review_count + excluded_low_count %}
+        {% if conf_total %}
+            {% set confirmed_pct = (confirmed_count / conf_total * 100) | round(1) %}
+            {% set review_pct = (review_count / conf_total * 100) | round(1) %}
+            {% set low_pct = (excluded_low_count / conf_total * 100) | round(1) %}
+        {% else %}
+            {% set confirmed_pct = 0 %}{% set review_pct = 0 %}{% set low_pct = 0 %}
+        {% endif %}
+        <div class="card-body">
+            <div class="confidence-stack" role="img"
+                 aria-label="Confidence: {{ confirmed_count }} confirmed, {{ review_count }} review needed, {{ excluded_low_count }} low confidence">
+                <span class="conf-seg confirmed" style="width: {{ confirmed_pct }}%"></span>
+                <span class="conf-seg review" style="width: {{ review_pct }}%"></span>
+                <span class="conf-seg low" style="width: {{ low_pct }}%"></span>
+            </div>
+            <ul class="confidence-legend">
+                <li><span class="legend-sq confirmed"></span>Confirmed <strong>{{ confirmed_count }}</strong></li>
+                <li><span class="legend-sq review"></span>Review needed <strong>{{ review_count }}</strong></li>
+                <li><span class="legend-sq low"></span>Low confidence <strong>{{ excluded_low_count }}</strong></li>
+            </ul>
+            {% if excluded_low_count > 0 %}
+            <p class="notice-line">
+                {% if excluded_low_count == 1 %}
+                    1 low-confidence finding is not included in these counts.
+                {% else %}
+                    {{ excluded_low_count }} low-confidence findings are not included in these counts.
+                {% endif %}
+                <a href="{{ url_for('findings') }}">View all findings →</a>
+            </p>
+            {% endif %}
+        </div>
+    </section>
+</div>
+
+<!-- RECENT SCANS -->
+<section class="card recent-card">
+    <div class="card-header">
+        <h2>Recent scans</h2>
+        <div class="recent-header-right">
+            <div class="scan-total-summary">
+                <span class="stat-number">{{ total_scans }}</span>
+                <span class="stat-label">Total Scans</span>
+            </div>
+            <a href="{{ url_for('scans') }}" class="card-link">All scans →</a>
+        </div>
+    </div>
+
+    {% if recent_scans %}
+    <div class="table-wrapper">
+        <table class="data-table recent-table">
+            <thead>
+                <tr>
+                    <th>Scan</th>
+                    {% if admin_view %}<th scope="col">Owner</th>{% endif %}
+                    <th>Commit</th><th>Status</th><th>Findings</th>
+                    <th>Scanner summary</th><th>Started</th>
+                    <th>Scanned by</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for scan in recent_scans %}
+                <tr>
+                    <td>
+                        <a href="{{ url_for('scan_detail', scan_id=scan.id) }}">#{{ scan.id }}</a>
+                    </td>
+                    {% if admin_view %}
+                    <td>{{ recent_owners.get(scan.id, '—') }}</td>
+                    {% endif %}
+                    <td>
+                        <code class="commit-hash">
+                            {{ scan.commit_hash[:7] if scan.commit_hash else '—' }}
+                        </code>
+                    </td>
+                    <td>
+                        <span class="status-badge status-{{ scan.status }}">
+                            {{ scan.status | capitalize }}
+                        </span>
+                    </td>
+                    <td>{{ recent_counts.get(scan.id, 0) }}</td>
+                    <td>{{ recent_summaries.get(scan.id, 'No scanner results; no score') }}</td>
+                    <td>
+                        {{ scan.started_at.strftime('%Y-%m-%d %H:%M') if scan.started_at else '—' }} UTC
+                    </td>
+                    <td>{{ recent_actors.get(scan.id, '—') }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-magnifying-glass empty-icon"></i>
+        <p>No scans yet</p>
+        <span>Push code to a connected repository to trigger your first scan.</span>
+    </div>
+    {% endif %}
+</section>
+
+<script>
+(function () {
+    if (!window.Chart || !window.dgThemeColors) { return; }
+    var canvas = document.getElementById('severityChart');
+    if (!canvas) { return; }
+
+    var palette = window.dgThemeColors();
+    var chart = new Chart(canvas, {
+        type: 'doughnut',
+        data: {
+            labels: ['Critical', 'High', 'Medium', 'Low'],
+            datasets: [{
+                data: [ {{ critical_count }}, {{ high_count }}, {{ medium_count }}, {{ low_count }} ],
+                backgroundColor: [
+                    palette.critical, palette.high, palette.medium, palette.low
+                ],
+                borderWidth: 0,
+                hoverOffset: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '70%',
+            plugins: {
+                legend: { display: false }
+            }
+        }
+    });
+
+    document.addEventListener('dg-theme-change', function () {
+        var themed = window.dgThemeColors();
+        chart.data.datasets[0].backgroundColor = [
+            themed.critical, themed.high, themed.medium, themed.low
+        ];
+        chart.update();
+    });
+})();
+</script>
+{% endblock %}

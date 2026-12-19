@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Invitations{% endblock %}
+
+{% macro role_badge(role) -%}
+{% if role == 'manage' -%}
+<span class="role-badge role-badge-manager">Manager</span>
+{%- elif role == 'write' -%}
+<span class="role-badge role-badge-write">Write</span>
+{%- elif role == 'read' -%}
+<span class="role-badge role-badge-read">Read</span>
+{%- else -%}
+<span class="role-badge">—</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2>Invitations</h2>
+        <p>Respond to group invitations addressed to you</p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-envelope" aria-hidden="true"></i> Pending invitations</h3>
+    </div>
+    {% if invitations %}
+    <div class="table-wrapper">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Group</th>
+                    <th>Role</th>
+                    <th>Invited</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for invitation in invitations %}
+                <tr>
+                    <td>{{ invitation.group.name if invitation.group else '—' }}</td>
+                    <td>{{ role_badge(invitation.role) }}</td>
+                    <td>{{ invitation.created_at.strftime('%Y-%m-%d')
+                           if invitation.created_at else '—' }}</td>
+                    <td>
+                        <div class="action-row">
+                        <form method="POST"
+                              action="{{ url_for('accept_invitation',
+                                                 invitation_id=invitation.id) }}"
+                              class="repo-scan-form">
+                            <input type="hidden" name="csrf_token"
+                                   value="{{ csrf_token() }}">
+                            <button type="submit" class="btn-primary">Accept</button>
+                        </form>
+                        <form method="POST"
+                              action="{{ url_for('decline_invitation',
+                                                 invitation_id=invitation.id) }}"
+                              class="repo-scan-form">
+                            <input type="hidden" name="csrf_token"
+                                   value="{{ csrf_token() }}">
+                            <button type="submit" class="btn-secondary">Decline</button>
+                        </form>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state"><p>No pending invitations.</p></div>
+    {% endif %}
+</div>
+{% endblock %}

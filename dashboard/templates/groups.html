@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Groups{% endblock %}
+
+{% macro role_badge(role, owner=false) -%}
+{% if owner -%}
+<span class="role-badge role-badge-owner">Owner</span>
+{%- elif role == 'manage' -%}
+<span class="role-badge role-badge-manager">Manager</span>
+{%- elif role == 'write' -%}
+<span class="role-badge role-badge-write">Write</span>
+{%- elif role == 'read' -%}
+<span class="role-badge role-badge-read">Read</span>
+{%- else -%}
+<span class="role-badge">—</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h2>Groups</h2>
+        <p>Collaborate with shared repositories and role-based access</p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-users" aria-hidden="true"></i> Create group</h3>
+    </div>
+    <form method="POST" action="{{ url_for('create_group') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="repo-add-row">
+            <div class="repo-add-field form-group">
+                <label for="group_name">Group name</label>
+                <input type="text" id="group_name" name="name"
+                       class="form-control"
+                       minlength="3" maxlength="40" required
+                       placeholder="e.g. platform-team">
+            </div>
+            <div class="repo-add-actions">
+                <button type="submit" class="btn-primary">
+                    <i class="fas fa-plus"></i> Create group
+                </button>
+            </div>
+        </div>
+        <p class="repo-add-hint">
+            Names are 3-40 characters: letters, digits, spaces, _, . or -.
+        </p>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3><i class="fas fa-list" aria-hidden="true"></i> Your groups</h3>
+    </div>
+    {% if groups %}
+    <div class="table-wrapper">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Group</th>
+                    <th>Your role</th>
+                    <th class="count-col">Members</th>
+                    <th class="count-col">Repositories</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for group in groups %}
+                <tr>
+                    <td><strong>{{ group.name }}</strong></td>
+                    <td>{{ role_badge(role_map.get(group.id), group.owner_id == current_user.id) }}</td>
+                    <td class="count-cell" data-count="members">{{ member_counts.get(group.id, 0) }}</td>
+                    <td class="count-cell" data-count="repositories">{{ repo_counts.get(group.id, 0) }}</td>
+                    <td>{{ group.created_at.strftime('%Y-%m-%d')
+                           if group.created_at else '—' }}</td>
+                    <td>
+                        <a href="{{ url_for('group_detail', group_id=group.id) }}"
+                           class="btn-export btn-view">Open</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p>You are not a member of any group yet.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
